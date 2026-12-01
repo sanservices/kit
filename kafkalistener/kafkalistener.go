@@ -15,8 +15,8 @@ import (
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill-kafka/v3/pkg/kafka"
 	"github.com/ThreeDotsLabs/watermill/message"
-	"github.com/hamba/avro"
-	"github.com/hamba/avro/registry"
+	"github.com/hamba/avro/v2"
+	"github.com/hamba/avro/v2/registry"
 	tlskit "github.com/sanservices/kit/tls"
 )
 
@@ -91,6 +91,7 @@ func (mb *MessageBroker) SetSchema(topic *Topic) error {
 		return ErrBrokerNotEnabled
 	}
 
+	ctx := context.Background()
 	subject := topic.Name + "-value"
 	var err error
 	var schemaInfo registry.SchemaInfo
@@ -99,25 +100,25 @@ func (mb *MessageBroker) SetSchema(topic *Topic) error {
 	// if the topic wont register the definition,
 	// just grab the schema from the registry.
 	if !topic.RegisterSchema {
-		topic.Schema, err = mb.registryClient.GetLatestSchema(subject)
+		topic.Schema, err = mb.registryClient.GetLatestSchema(ctx, subject)
 		return err
 	}
 
 	// return schema if it exists in the registry with the given avro definition.
-	schemaID, topic.Schema, _ = mb.registryClient.IsRegistered(subject, topic.RawSchema)
+	schemaID, topic.Schema, _ = mb.registryClient.IsRegistered(ctx, subject, topic.RawSchema)
 	if schemaID > 0 {
 		return nil
 	}
 
 	// Get the most recent schema from the registry.
-	schemaInfo, err = mb.registryClient.GetLatestSchemaInfo(subject)
+	schemaInfo, err = mb.registryClient.GetLatestSchemaInfo(ctx, subject)
 	if err == nil && (schemaInfo.Version >= 0 && schemaInfo.Version >= topic.Version) {
 		topic.Schema = schemaInfo.Schema
 		return nil
 	}
 
 	// Attempt to register the schema in the registry.
-	_, topic.Schema, err = mb.registryClient.CreateSchema(subject, topic.RawSchema)
+	_, topic.Schema, err = mb.registryClient.CreateSchema(ctx, subject, topic.RawSchema)
 	return err
 }
 
@@ -133,6 +134,7 @@ func (mb *MessageBroker) Publish(topic *Topic, data interface{}) error {
 	if mb.publisher == nil {
 		return ErrPublishOnConsumeOnly
 	}
+	ctx := context.Background()
 	schemaIdBytes := make([]byte, 4)
 
 	compactSchema, err := compactSchema(topic.RawSchema)
@@ -140,9 +142,9 @@ func (mb *MessageBroker) Publish(topic *Topic, data interface{}) error {
 		return err
 	}
 
-	id, _, err = mb.registryClient.IsRegistered(topic.Name+"-value", compactSchema)
+	id, _, err = mb.registryClient.IsRegistered(ctx, topic.Name+"-value", compactSchema)
 	if err != nil {
-		id, _, err = mb.registryClient.CreateSchema(topic.Name+"-value", compactSchema)
+		id, _, err = mb.registryClient.CreateSchema(ctx, topic.Name+"-value", compactSchema)
 		if err != nil {
 			return err
 		}
