@@ -6,8 +6,8 @@ import (
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill-kafka/v3/pkg/kafka"
 	"github.com/ThreeDotsLabs/watermill/message"
-	"github.com/hamba/avro"
-	"github.com/hamba/avro/registry"
+	"github.com/hamba/avro/v2"
+	"github.com/hamba/avro/v2/registry"
 	"github.com/sanservices/kit/tls"
 )
 

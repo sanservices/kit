@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/ThreeDotsLabs/watermill/message"
-	"github.com/hamba/avro"
+	"github.com/hamba/avro/v2"
 )
 
 var (
