@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/cenkalti/backoff/v3"
+	"github.com/cenkalti/backoff/v6"
 
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill/message"
@@ -55,7 +55,6 @@ func (r Retry) Middleware(h message.HandlerFunc) message.HandlerFunc {
 		expBackoff.InitialInterval = r.InitialInterval
 		expBackoff.MaxInterval = r.MaxInterval
 		expBackoff.Multiplier = r.Multiplier
-		expBackoff.MaxElapsedTime = r.MaxElapsedTime
 		expBackoff.RandomizationFactor = r.RandomizationFactor
 
 		ctx := msg.Context()
@@ -65,6 +64,7 @@ func (r Retry) Middleware(h message.HandlerFunc) message.HandlerFunc {
 			defer cancel()
 		}
 
+		startTime := time.Now()
 		retryNum := 1
 		expBackoff.Reset()
 	retryLoop:
@@ -88,7 +88,7 @@ func (r Retry) Middleware(h message.HandlerFunc) message.HandlerFunc {
 					"retry_no":     retryNum,
 					"max_retries":  r.MaxRetries,
 					"wait_time":    waitTime,
-					"elapsed_time": expBackoff.GetElapsedTime(),
+					"elapsed_time": time.Since(startTime),
 				})
 			}
 			if r.OnRetryHook != nil {
@@ -103,7 +103,7 @@ func (r Retry) Middleware(h message.HandlerFunc) message.HandlerFunc {
 						ErrMaxRetries,
 						watermill.LogFields{
 							"uuid":         msg.UUID,
-							"elapsed_time": expBackoff.GetElapsedTime(),
+							"elapsed_time": time.Since(startTime),
 						})
 				}
 
