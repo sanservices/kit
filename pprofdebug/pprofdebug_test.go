@@ -3,7 +3,7 @@ package pprofdebug
 import (
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 func TestWrapGroup(t *testing.T) {
@@ -30,7 +30,7 @@ func TestWrapGroup(t *testing.T) {
 	for _, route := range routes {
 		found := false
 
-		for _, r := range e.Routes() {
+		for _, r := range e.Router().Routes() {
 			if route.method == r.Method && route.path == r.Path {
 				found = true
 				break
