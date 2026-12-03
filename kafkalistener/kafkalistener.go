@@ -42,7 +42,7 @@ func New(
 		return nil, err
 	}
 
-	saramaConfig := setSaramaConfig(tlsConfig)
+	saramaConfig := setSaramaConfig(config, tlsConfig)
 	watermillLogger := watermill.NewStdLoggerWithOut(os.Stdout, debug, debug)
 
 	publisher, err = configurePublisher(config, saramaConfig, watermillLogger)
@@ -66,7 +66,7 @@ func New(
 		ReconnectRetrySleep:   time.Second * 60,
 	}
 
-	routerConfig := message.RouterConfig{}
+	routerConfig := message.RouterConfig{CloseTimeout: 20 * time.Second}
 	router, err := message.NewRouter(routerConfig, watermillLogger)
 	if err != nil {
 		log.Println("Error creating router: ", err)
@@ -171,15 +171,27 @@ func GetRegistryClient(tlsConfig *tls.Config, schemaReg string) (*registry.Clien
 	return registry.NewClient(schemaReg, registry.WithHTTPClient(httpsClient))
 }
 
-func setSaramaConfig(tlsConfig *tls.Config) *sarama.Config {
+func setSaramaConfig(config *KafkaConfig, tlsConfig *tls.Config) *sarama.Config {
 	saramaConfig := kafka.DefaultSaramaSubscriberConfig()
 
 	saramaConfig.Net.TLS.Config = tlsConfig
 	saramaConfig.Net.TLS.Enable = true
 	saramaConfig.Version = sarama.V4_1_0_0
-	saramaConfig.Consumer.Offsets.Initial = sarama.OffsetOldest
 	saramaConfig.Metadata.RefreshFrequency = time.Second * 30
 	saramaConfig.Metadata.Timeout = time.Minute * 1
+
+	if config.FromOldest {
+		saramaConfig.Consumer.Offsets.Initial = sarama.OffsetOldest
+	} else {
+		saramaConfig.Consumer.Offsets.Initial = sarama.OffsetNewest
+	}
+
+	sessionTimeout := config.SessionTimeout
+	if sessionTimeout == 0 {
+		sessionTimeout = 45 * time.Second
+	}
+	saramaConfig.Consumer.Group.Session.Timeout = sessionTimeout
+	saramaConfig.Consumer.Group.Heartbeat.Interval = sessionTimeout / 3
 
 	// Producer tweaks
 	saramaConfig.Producer.Return.Successes = true
@@ -188,6 +200,13 @@ func setSaramaConfig(tlsConfig *tls.Config) *sarama.Config {
 	saramaConfig.Producer.RequiredAcks = sarama.WaitForAll
 	saramaConfig.Net.MaxOpenRequests = 1
 	saramaConfig.Producer.Idempotent = true
+
+	// Fix 1: cap per-partition consumer channel buffer (default 256) to limit in-process message accumulation
+	saramaConfig.ChannelBufferSize = 64
+
+	// Fix 4: bound fetch sizes to prevent a single broker response from consuming hundreds of MB
+	saramaConfig.Consumer.Fetch.Default = 1 * 1024 * 1024 // 1 MB per fetch request
+	saramaConfig.Consumer.Fetch.Max = 10 * 1024 * 1024    // 10 MB hard cap per fetch request
 
 	return saramaConfig
 }
@@ -203,7 +222,21 @@ func (mb *MessageBroker) SetConsumerMaxWaitTime(waitms int) {
 func (mb *MessageBroker) SetConsumerMinBytes(bytes int32) {
 	saramaConfig := mb.subscriberConfig.OverwriteSaramaConfig
 	saramaConfig.Consumer.Fetch.Min = bytes
+}
 
+// SetChannelBufferSize overrides the per-partition Sarama channel buffer (default 64).
+func (mb *MessageBroker) SetChannelBufferSize(size int) {
+	mb.subscriberConfig.OverwriteSaramaConfig.ChannelBufferSize = size
+}
+
+// SetConsumerFetchDefault overrides the default fetch request size in bytes.
+func (mb *MessageBroker) SetConsumerFetchDefault(bytes int32) {
+	mb.subscriberConfig.OverwriteSaramaConfig.Consumer.Fetch.Default = bytes
+}
+
+// SetConsumerFetchMax overrides the maximum fetch request size in bytes.
+func (mb *MessageBroker) SetConsumerFetchMax(bytes int32) {
+	mb.subscriberConfig.OverwriteSaramaConfig.Consumer.Fetch.Max = bytes
 }
 
 func configurePublisher(
