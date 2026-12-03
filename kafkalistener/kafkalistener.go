@@ -34,6 +34,9 @@ func New(
 		return &MessageBroker{enabled: false}, nil
 	}
 
+	// Log sarama internals (connection errors, producer retries and the error behind each one).
+	sarama.Logger = log.New(os.Stdout, "[sarama] ", log.LstdFlags)
+
 	var publisher *kafka.Publisher
 
 	tlsConfig, err := tlskit.GetTLSConf(config.TLS)
@@ -162,7 +165,12 @@ func (mb *MessageBroker) Publish(topic *Topic, data interface{}) error {
 	payload = append(payload, messageToSend...)
 
 	msg := message.NewMessage(watermill.NewUUID(), payload)
-	return mb.publisher.Publish(topic.Name, msg)
+	if err := mb.publisher.Publish(topic.Name, msg); err != nil {
+		log.Printf("Error publishing message %s to topic %s: %v", msg.UUID, topic.Name, err)
+		return err
+	}
+
+	return nil
 }
 
 func GetRegistryClient(tlsConfig *tls.Config, schemaReg string) (*registry.Client, error) {
