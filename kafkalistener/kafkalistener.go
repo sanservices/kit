@@ -34,6 +34,9 @@ func New(
 		return &MessageBroker{enabled: false}, nil
 	}
 
+	// Log sarama internals (connection errors, producer retries and the error behind each one).
+	sarama.Logger = log.New(os.Stdout, "[sarama] ", log.LstdFlags)
+
 	var publisher *kafka.Publisher
 
 	tlsConfig, err := tlskit.GetTLSConf(config.TLS)
@@ -162,7 +165,12 @@ func (mb *MessageBroker) Publish(topic *Topic, data interface{}) error {
 	payload = append(payload, messageToSend...)
 
 	msg := message.NewMessage(watermill.NewUUID(), payload)
-	return mb.publisher.Publish(topic.Name, msg)
+	if err := mb.publisher.Publish(topic.Name, msg); err != nil {
+		log.Printf("Error publishing message %s to topic %s: %v", msg.UUID, topic.Name, err)
+		return err
+	}
+
+	return nil
 }
 
 func GetRegistryClient(tlsConfig *tls.Config, schemaReg string) (*registry.Client, error) {
@@ -195,8 +203,12 @@ func setSaramaConfig(config *KafkaConfig, tlsConfig *tls.Config) *sarama.Config 
 
 	// Producer tweaks
 	saramaConfig.Producer.Return.Successes = true
-	saramaConfig.Producer.Retry.Backoff = time.Second * 30
-	saramaConfig.Producer.Retry.Max = 50 // A very high number to ensure the message is written (infinity could be better)
+	// Keep the full retry window (5 × 250ms) well below the client's 10s publish timeout.
+	saramaConfig.Producer.Retry.Backoff = 250 * time.Millisecond
+	saramaConfig.Producer.Retry.Max = 5
+	saramaConfig.Net.DialTimeout = 5 * time.Second
+	saramaConfig.Net.WriteTimeout = 5 * time.Second
+	saramaConfig.Net.ReadTimeout = 8 * time.Second
 	saramaConfig.Producer.RequiredAcks = sarama.WaitForAll
 	saramaConfig.Net.MaxOpenRequests = 1
 	saramaConfig.Producer.Idempotent = true

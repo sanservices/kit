@@ -7,10 +7,10 @@ import (
 	"log"
 	"time"
 
-	"github.com/go-redis/redis/v8"
 	_ "github.com/go-sql-driver/mysql" // mysql driver
 	"github.com/jmoiron/sqlx"
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/redis/go-redis/v9"
 	go_ora "github.com/sijms/go-ora/v3"
 )
 
